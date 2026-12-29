@@ -63,11 +63,11 @@ const MODELS = {
 };
 const YEARS = Array.from({ length: 48 }, (_, i) => 2027 - i);
 const fill = (id, first, list) => $(id).replaceChildren(new Option(first, ''), ...list.map(x => new Option(x)));
-fill('maker', 'الشركة', Object.keys(MODELS));
-fill('model', 'الموديل (اختر الشركة أول)', []);
-fill('y1', 'من سنة', YEARS);
-fill('y2', 'إلى سنة', YEARS);
-$('maker').onchange = () => fill('model', 'الموديل', MODELS[$('maker').value] || []);
+fill('maker', 'نوع السيارة', Object.keys(MODELS));
+fill('model', 'الفئة (اختر نوع السيارة أول)', []);
+fill('y1', 'من موديل', YEARS);
+fill('y2', 'إلى موديل', YEARS);
+$('maker').onchange = () => fill('model', 'الفئة', MODELS[$('maker').value] || []);
 
 async function api(path, method = 'GET', body) {
   const headers = { apikey: KEY, 'Content-Type': 'application/json' };
@@ -132,7 +132,7 @@ $('login').onsubmit = async ev => {
 $('add').onsubmit = async ev => {
   ev.preventDefault();
   const f = ev.target, v = Object.fromEntries(new FormData(f));
-  if (+v.year_from > +v.year_to) return say('سنة البداية أكبر من سنة النهاية');
+  if (+v.year_from > +v.year_to) return say('موديل البداية أكبر من موديل النهاية');
   const btn = f.querySelector('button');
   btn.disabled = true;
   try {
@@ -140,7 +140,7 @@ $('add').onsubmit = async ev => {
     if (file) { say('نرفع الصورة…'); v.image_url = await upload(file); }
     await api('/rest/v1/parts', 'POST', { ...v, car: `${v.maker} ${v.model}`, year_from: +v.year_from, year_to: +v.year_to, price: +v.price, quantity: +v.quantity, sold: 0, seller: seller.name, seller_id: seller.id });
     f.reset();
-    fill('model', 'الموديل (اختر الشركة أول)', []);
+    fill('model', 'الفئة (اختر نوع السيارة أول)', []);
     await load();
     say('انضافت القطعة');
   } catch (e) { fail(e); }

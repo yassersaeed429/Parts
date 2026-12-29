@@ -32,7 +32,7 @@ p{margin:8px 0 0;font-size:14px}
 <header>
 <h1>قطع الغيار الأصلية</h1>
 <input id="q" type="search" placeholder="ابحث باسم القطعة أو السيارة">
-<div class="filters"><select id="maker" aria-label="الشركة"></select><select id="model" aria-label="الموديل"></select><select id="year" aria-label="السنة"></select></div>
+<div class="filters"><select id="maker" aria-label="نوع السيارة"></select><select id="model" aria-label="الفئة"></select><select id="year" aria-label="الموديل"></select></div>
 </header>
 <nav id="cats"></nav>
 <div id="status">جاري التحميل…</div>
@@ -51,10 +51,10 @@ const MODELS = {
 };
 const YEARS = Array.from({ length: 48 }, (_, i) => 2027 - i);
 const fill = (id, first, list) => $(id).replaceChildren(new Option(first, ''), ...list.map(x => new Option(x)));
-fill('maker', 'الشركة', Object.keys(MODELS));
-fill('model', 'الموديل', []);
-fill('year', 'السنة', YEARS);
-$('maker').onchange = () => { fill('model', 'الموديل', MODELS[$('maker').value] || []); render(); };
+fill('maker', 'نوع السيارة', Object.keys(MODELS));
+fill('model', 'الفئة', []);
+fill('year', 'الموديل', YEARS);
+$('maker').onchange = () => { fill('model', 'الفئة', MODELS[$('maker').value] || []); render(); };
 $('model').onchange = $('year').onchange = () => render();
 
 function render() {
@@ -72,7 +72,7 @@ function render() {
     s.append(el('b', p.name), el('span', p.type || ''), el('strong', `${p.price} ريال`));
     d.append(s,
       el('p', `السيارة: ${p.car || '-'}`),
-      el('p', p.year_from ? `سنة الصنع: ${p.year_from} إلى ${p.year_to}` : ''),
+      el('p', p.year_from ? `الموديل: ${p.year_from} إلى ${p.year_to}` : ''),
       el('p', `البائع: ${p.sellers.name}`),
       el('p', `السجل التجاري: ${p.sellers.cr_number}`),
       el('p', 'بائع موثّق'));
