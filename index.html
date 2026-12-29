@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>قطع الغيار الأصلية</title>
+<style>
+:root{color-scheme:light;--blue:#10346b;--gold:#b8922e;--white:#fff;--black:#000;--bg:#f3f6fb}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--blue:#0c2a57;--white:#141d2e;--black:#f2f2f2;--bg:#0a101c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--black);font-family:Tahoma,system-ui,sans-serif}
+header{background:var(--blue);color:#fff;padding:20px 16px;border-bottom:4px solid var(--gold)}
+h1{margin:0 0 12px;font-size:22px}
+input{width:100%;padding:12px;font:16px inherit;border:2px solid var(--gold);border-radius:8px;background:var(--white);color:var(--black)}
+nav{display:flex;gap:8px;overflow-x:auto;padding:12px 16px}
+button{flex:none;font:inherit;padding:8px 16px;border:1px solid var(--gold);border-radius:20px;background:var(--white);color:var(--black)}
+button.on{background:var(--blue);color:#fff}
+#status{padding:0 16px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;padding:0 16px 24px}
+details{background:var(--white);border:1px solid var(--gold);border-radius:10px;padding:12px}
+summary{list-style:none;cursor:pointer}
+summary b{display:block;font-size:17px;margin-bottom:4px}
+summary strong{display:block;margin-top:8px}
+p{margin:8px 0 0;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+<h1>قطع الغيار الأصلية</h1>
+<input id="q" type="search" placeholder="ابحث باسم القطعة أو السيارة">
+</header>
+<nav id="cats"></nav>
+<div id="status">جاري التحميل…</div>
+<main id="list"></main>
+<script>
+const URL_ = 'https://qdenvephmrjqwjuhhgee.supabase.co';
+const KEY = 'sb_publishable_8nfghLmDZwY6DqGyXtA82g_80IeglYH';
+let parts = [], cat = 'الكل';
+const $ = id => document.getElementById(id);
+const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
+
+function render() {
+  const q = $('q').value.trim().toLowerCase();
+  const shown = parts.filter(p =>
+    (cat === 'الكل' || p.type === cat) &&
+    `${p.name} ${p.car}`.toLowerCase().includes(q));
+  $('list').replaceChildren(...shown.map(p => {
+    const d = document.createElement('details');
+    const s = document.createElement('summary');
+    s.append(el('b', p.name), el('span', p.type || ''), el('strong', `${p.price} ريال`));
+    d.append(s,
+      el('p', `السيارة: ${p.car || '-'}`),
+      el('p', `البائع: ${p.sellers.name}`),
+      el('p', `السجل التجاري: ${p.sellers.cr_number}`),
+      el('p', 'بائع موثّق'));
+    return d;
+  }));
+  $('status').textContent = shown.length ? '' : 'ما فيه قطع مطابقة';
+}
+
+function renderCats() {
+  const names = ['الكل', ...new Set(parts.map(p => p.type).filter(Boolean))];
+  $('cats').replaceChildren(...names.map(n => {
+    const b = el('button', n);
+    b.className = n === cat ? 'on' : '';
+    b.onclick = () => { cat = n; renderCats(); render(); };
+    return b;
+  }));
+}
+
+async function load() {
+  try {
+    const r = await fetch(`${URL_}/rest/v1/parts?select=name,type,car,price,sellers!inner(name,cr_number)`,
+      { headers: { apikey: KEY } });
+    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+    parts = await r.json();
+    renderCats();
+    render();
+  } catch (e) {
+    $('status').textContent = 'ما قدرنا نجيب القطع. صوّر هذا الخطأ: ' + e.message;
+  }
+}
+$('q').oninput = render;
+load();
+</script>
+</body>
+</html>
