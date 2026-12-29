@@ -11,7 +11,8 @@
 body{margin:0;background:var(--bg);color:var(--black);font-family:Tahoma,system-ui,sans-serif}
 header{background:var(--blue);color:#fff;padding:20px 16px;border-bottom:4px solid var(--gold)}
 h1{margin:0 0 12px;font-size:22px}
-select{width:100%;margin-top:8px;padding:10px;font:16px Tahoma,sans-serif;border:2px solid var(--gold);border-radius:8px;background:var(--white);color:var(--black)}
+.filters{display:flex;gap:6px;margin-top:8px}
+select{flex:1;min-width:0;padding:6px 4px;font:13px Tahoma,sans-serif;border:1px solid var(--gold);border-radius:8px;background:var(--white);color:var(--black)}
 input{width:100%;padding:12px;font:16px inherit;border:2px solid var(--gold);border-radius:8px;background:var(--white);color:var(--black)}
 nav{display:flex;gap:8px;overflow-x:auto;padding:12px 16px}
 button{flex:none;font:inherit;padding:8px 16px;border:1px solid var(--gold);border-radius:20px;background:var(--white);color:var(--black)}
@@ -31,9 +32,7 @@ p{margin:8px 0 0;font-size:14px}
 <header>
 <h1>قطع الغيار الأصلية</h1>
 <input id="q" type="search" placeholder="ابحث باسم القطعة أو السيارة">
-<select id="maker"></select>
-<select id="model"></select>
-<select id="year"></select>
+<div class="filters"><select id="maker" aria-label="الشركة"></select><select id="model" aria-label="الموديل"></select><select id="year" aria-label="السنة"></select></div>
 </header>
 <nav id="cats"></nav>
 <div id="status">جاري التحميل…</div>
@@ -52,10 +51,10 @@ const MODELS = {
 };
 const YEARS = Array.from({ length: 48 }, (_, i) => 2027 - i);
 const fill = (id, first, list) => $(id).replaceChildren(new Option(first, ''), ...list.map(x => new Option(x)));
-fill('maker', 'كل الشركات', Object.keys(MODELS));
-fill('model', 'كل الموديلات', []);
-fill('year', 'كل السنوات', YEARS);
-$('maker').onchange = () => { fill('model', 'كل الموديلات', MODELS[$('maker').value] || []); render(); };
+fill('maker', 'الشركة', Object.keys(MODELS));
+fill('model', 'الموديل', []);
+fill('year', 'السنة', YEARS);
+$('maker').onchange = () => { fill('model', 'الموديل', MODELS[$('maker').value] || []); render(); };
 $('model').onchange = $('year').onchange = () => render();
 
 function render() {
