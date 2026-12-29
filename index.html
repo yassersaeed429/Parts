@@ -19,6 +19,7 @@ button.on{background:var(--blue);color:#fff}
 main{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;padding:0 16px 24px}
 details{background:var(--white);border:1px solid var(--gold);border-radius:10px;padding:12px}
 summary{list-style:none;cursor:pointer}
+summary img{display:block;width:100%;height:130px;object-fit:contain;margin-bottom:8px}
 summary b{display:block;font-size:17px;margin-bottom:4px}
 summary strong{display:block;margin-top:8px}
 p{margin:8px 0 0;font-size:14px}
@@ -47,6 +48,7 @@ function render() {
   $('list').replaceChildren(...shown.map(p => {
     const d = document.createElement('details');
     const s = document.createElement('summary');
+    if (p.image_url) { const i = document.createElement('img'); i.src = p.image_url; i.alt = p.name; s.append(i); }
     s.append(el('b', p.name), el('span', p.type || ''), el('strong', `${p.price} ريال`));
     d.append(s,
       el('p', `السيارة: ${p.car || '-'}`),
@@ -70,7 +72,7 @@ function renderCats() {
 
 async function load() {
   try {
-    const r = await fetch(`${URL_}/rest/v1/parts?select=name,type,car,price,sellers!inner(name,cr_number)`,
+    const r = await fetch(`${URL_}/rest/v1/parts?select=name,type,car,price,image_url,sellers!inner(name,cr_number)`,
       { headers: { apikey: KEY } });
     if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
     parts = await r.json();
