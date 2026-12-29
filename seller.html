@@ -12,7 +12,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:Tahoma,system-ui
 header{background:var(--blue);color:#fff;padding:20px 16px;border-bottom:4px solid var(--gold)}
 h1{margin:0;font-size:22px}
 main{max-width:520px;margin:auto;padding:16px}
-input,button{width:100%;padding:12px;margin-bottom:10px;font:16px Tahoma,system-ui,sans-serif;border:1px solid var(--gold);border-radius:8px;background:var(--card);color:var(--ink)}
+input,select,button{width:100%;padding:12px;margin-bottom:10px;font:16px Tahoma,system-ui,sans-serif;border:1px solid var(--gold);border-radius:8px;background:var(--card);color:var(--ink)}
 button{background:var(--blue);color:#fff}
 article{background:var(--card);border:1px solid var(--gold);border-radius:10px;padding:12px;margin-bottom:10px}
 article button{margin:10px 0 0;background:var(--card);color:var(--ink)}
@@ -34,8 +34,11 @@ label{display:block;margin-bottom:6px}
 <section id="dash" hidden>
 <form id="add">
 <input name="name" placeholder="اسم القطعة" required>
-<input name="type" placeholder="النوع (مكينة، بودي...)" required>
-<input name="car" placeholder="السيارة" required>
+<select name="type" required><option value="">نوع القطعة</option><option>مكينة</option><option>قير</option><option>كهرباء</option><option>تبريد</option><option>عضلات ومساعدات</option><option>فرامل</option><option>بودي</option><option>ديكور</option><option>استهلاكية</option><option>أخرى</option></select>
+<select id="maker" name="maker" required></select>
+<select id="model" name="model" required></select>
+<select id="y1" name="year_from" required></select>
+<select id="y2" name="year_to" required></select>
 <input name="price" type="number" min="1" step="any" placeholder="السعر بالريال" required>
 <input name="quantity" type="number" min="0" placeholder="الكمية" required>
 <label for="img">صورة القطعة (اختياري)</label>
@@ -52,6 +55,19 @@ let token = '', seller, userId;
 const $ = id => document.getElementById(id);
 const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
 const say = t => $('msg').textContent = t;
+
+const MODELS = {
+  'فورد': ['كراون فيكتوريا', 'جراند ماركيز', 'أخرى'],
+  'شفروليه': ['كابريس', 'تاهو', 'سوبربان', 'أخرى'],
+  'جمس': ['يوكن', 'سييرا', 'سوبربان', 'أخرى']
+};
+const YEARS = Array.from({ length: 48 }, (_, i) => 2027 - i);
+const fill = (id, first, list) => $(id).replaceChildren(new Option(first, ''), ...list.map(x => new Option(x)));
+fill('maker', 'الشركة', Object.keys(MODELS));
+fill('model', 'الموديل (اختر الشركة أول)', []);
+fill('y1', 'من سنة', YEARS);
+fill('y2', 'إلى سنة', YEARS);
+$('maker').onchange = () => fill('model', 'الموديل', MODELS[$('maker').value] || []);
 
 async function api(path, method = 'GET', body) {
   const headers = { apikey: KEY, 'Content-Type': 'application/json' };
@@ -116,13 +132,15 @@ $('login').onsubmit = async ev => {
 $('add').onsubmit = async ev => {
   ev.preventDefault();
   const f = ev.target, v = Object.fromEntries(new FormData(f));
+  if (+v.year_from > +v.year_to) return say('سنة البداية أكبر من سنة النهاية');
   const btn = f.querySelector('button');
   btn.disabled = true;
   try {
     const file = $('img').files[0];
     if (file) { say('نرفع الصورة…'); v.image_url = await upload(file); }
-    await api('/rest/v1/parts', 'POST', { ...v, price: +v.price, quantity: +v.quantity, sold: 0, seller: seller.name, seller_id: seller.id });
+    await api('/rest/v1/parts', 'POST', { ...v, car: `${v.maker} ${v.model}`, year_from: +v.year_from, year_to: +v.year_to, price: +v.price, quantity: +v.quantity, sold: 0, seller: seller.name, seller_id: seller.id });
     f.reset();
+    fill('model', 'الموديل (اختر الشركة أول)', []);
     await load();
     say('انضافت القطعة');
   } catch (e) { fail(e); }

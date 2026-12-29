@@ -11,6 +11,7 @@
 body{margin:0;background:var(--bg);color:var(--black);font-family:Tahoma,system-ui,sans-serif}
 header{background:var(--blue);color:#fff;padding:20px 16px;border-bottom:4px solid var(--gold)}
 h1{margin:0 0 12px;font-size:22px}
+select{width:100%;margin-top:8px;padding:10px;font:16px Tahoma,sans-serif;border:2px solid var(--gold);border-radius:8px;background:var(--white);color:var(--black)}
 input{width:100%;padding:12px;font:16px inherit;border:2px solid var(--gold);border-radius:8px;background:var(--white);color:var(--black)}
 nav{display:flex;gap:8px;overflow-x:auto;padding:12px 16px}
 button{flex:none;font:inherit;padding:8px 16px;border:1px solid var(--gold);border-radius:20px;background:var(--white);color:var(--black)}
@@ -30,6 +31,9 @@ p{margin:8px 0 0;font-size:14px}
 <header>
 <h1>قطع الغيار الأصلية</h1>
 <input id="q" type="search" placeholder="ابحث باسم القطعة أو السيارة">
+<select id="maker"></select>
+<select id="model"></select>
+<select id="year"></select>
 </header>
 <nav id="cats"></nav>
 <div id="status">جاري التحميل…</div>
@@ -41,9 +45,25 @@ let parts = [], cat = 'الكل';
 const $ = id => document.getElementById(id);
 const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
 
+const MODELS = {
+  'فورد': ['كراون فيكتوريا', 'جراند ماركيز', 'أخرى'],
+  'شفروليه': ['كابريس', 'تاهو', 'سوبربان', 'أخرى'],
+  'جمس': ['يوكن', 'سييرا', 'سوبربان', 'أخرى']
+};
+const YEARS = Array.from({ length: 48 }, (_, i) => 2027 - i);
+const fill = (id, first, list) => $(id).replaceChildren(new Option(first, ''), ...list.map(x => new Option(x)));
+fill('maker', 'كل الشركات', Object.keys(MODELS));
+fill('model', 'كل الموديلات', []);
+fill('year', 'كل السنوات', YEARS);
+$('maker').onchange = () => { fill('model', 'كل الموديلات', MODELS[$('maker').value] || []); render(); };
+$('model').onchange = $('year').onchange = () => render();
+
 function render() {
   const q = $('q').value.trim().toLowerCase();
+  const mk = $('maker').value, md = $('model').value, y = +$('year').value;
   const shown = parts.filter(p =>
+    (!mk || p.maker === mk) && (!md || p.model === md) &&
+    (!y || (p.year_from <= y && y <= p.year_to)) &&
     (cat === 'الكل' || p.type === cat) &&
     `${p.name} ${p.car}`.toLowerCase().includes(q));
   $('list').replaceChildren(...shown.map(p => {
@@ -53,6 +73,7 @@ function render() {
     s.append(el('b', p.name), el('span', p.type || ''), el('strong', `${p.price} ريال`));
     d.append(s,
       el('p', `السيارة: ${p.car || '-'}`),
+      el('p', p.year_from ? `سنة الصنع: ${p.year_from} إلى ${p.year_to}` : ''),
       el('p', `البائع: ${p.sellers.name}`),
       el('p', `السجل التجاري: ${p.sellers.cr_number}`),
       el('p', 'بائع موثّق'));
@@ -82,7 +103,7 @@ function renderCats() {
 
 async function load() {
   try {
-    const r = await fetch(`${URL_}/rest/v1/parts?select=name,type,car,price,image_url,sellers!inner(name,cr_number,whatsapp)`,
+    const r = await fetch(`${URL_}/rest/v1/parts?select=name,type,car,maker,model,year_from,year_to,price,image_url,sellers!inner(name,cr_number,whatsapp)`,
       { headers: { apikey: KEY } });
     if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
     parts = await r.json();
