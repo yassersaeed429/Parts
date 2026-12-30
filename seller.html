@@ -22,6 +22,8 @@ label{display:block;margin-bottom:6px}
 [hidden]{display:none}
 .tabs{display:flex;gap:8px}.bar{height:14px;background:var(--gold);border-radius:4px}.row{display:flex;gap:8px}
 @media print{header,.tabs,button,form{display:none!important}}
+.inv table{width:100%;border-collapse:collapse;margin-top:12px}.inv td{padding:8px;border-bottom:1px solid var(--gold)}.inv h2{margin:0 0 6px}
+@media print{#msg{display:none}}
 </style>
 </head>
 <body>
@@ -44,7 +46,8 @@ label{display:block;margin-bottom:6px}
 <section id="dash" hidden>
 <div class="tabs"><button type="button" id="t1">القطع</button><button type="button" id="t2">الإحصائيات</button></div>
 <div id="pane1">
-<form id="add">
+<button type="button" id="new">+ أضف قطعة</button>
+<form id="add" hidden>
 <input name="name" placeholder="اسم القطعة" required>
 <select name="type" required><option value="">نوع القطعة</option><option>مكينة</option><option>قير</option><option>كهرباء</option><option>تبريد</option><option>عضلات ومساعدات</option><option>فرامل</option><option>بودي</option><option>ديكور</option><option>استهلاكية</option><option>أخرى</option></select>
 <select id="maker" name="maker" required></select>
@@ -56,11 +59,12 @@ label{display:block;margin-bottom:6px}
 <label for="img">صورة القطعة (اختياري)</label>
 <input id="img" type="file" accept="image/*">
 <button id="save">إضافة القطعة</button>
-<button type="button" id="cancel" hidden>إلغاء التعديل</button>
+<button type="button" id="cancel">إلغاء</button>
 </form>
 <div id="list"></div>
 </div>
 <div id="pane2" hidden></div>
+<button type="button" id="out">تسجيل خروج</button>
 </section>
 </main>
 <script>
@@ -94,6 +98,19 @@ async function api(path, method = 'GET', body) {
 }
 const fail = e => say('صار خطأ، صوّره: ' + e.message);
 
+function twoTap(b, run) {
+  const label = b.textContent;
+  b.onclick = async () => {
+    if (!b.dataset.sure) {
+      b.dataset.sure = 1; b.textContent = 'اضغط مرة ثانية للتأكيد';
+      setTimeout(() => { delete b.dataset.sure; b.textContent = label; }, 4000);
+      return;
+    }
+    b.disabled = true;
+    try { await run(); } catch (e) { fail(e); b.disabled = false; }
+  };
+}
+
 async function upload(file) {
   const bmp = await createImageBitmap(file);
   const k = Math.min(1, 1000 / Math.max(bmp.width, bmp.height));
@@ -115,11 +132,7 @@ async function load() {
   $('list').replaceChildren(...parts.map(p => {
     const a = document.createElement('article');
     const del = el('button', 'حذف');
-    del.onclick = async () => {
-      if (!confirm(`تحذف "${p.name}"؟`)) return;
-      try { await api(`/rest/v1/parts?id=eq.${p.id}`, 'DELETE'); await load(); say('انحذفت القطعة'); }
-      catch (e) { fail(e); }
-    };
+    twoTap(del, async () => { await api(`/rest/v1/parts?id=eq.${p.id}`, 'DELETE'); await load(); say('انحذفت القطعة'); });
     if (p.image_url) { const i = document.createElement('img'); i.src = p.image_url; i.alt = p.name; a.append(i); }
     a.append(el('b', p.name), el('div', `${p.car} | ${p.price} ريال | الكمية ${p.quantity} | المباع ${p.sold || 0}`));
     const ed = el('button', 'تعديل');
@@ -130,15 +143,23 @@ async function load() {
       $('maker').onchange();
       $('model').value = p.model ?? '';
       $('save').textContent = 'حفظ التعديل';
-      $('cancel').hidden = false;
+      f.hidden = false;
+      $('new').hidden = true;
       f.scrollIntoView();
     };
     const sell = el('button', 'سجّل بيع');
-    sell.onclick = async () => {
-      const n = Number(prompt('كم قطعة انباعت؟', '1'));
-      if (!Number.isInteger(n) || n < 1) return;
-      try { await api('/rest/v1/rpc/sell_part', 'POST', { p_part: String(p.id), p_qty: n }); await load(); say('انسجل البيع'); }
-      catch (e) { fail(e); }
+    sell.onclick = () => {
+      const n = document.createElement('input');
+      n.type = 'number'; n.min = 1; n.max = p.quantity; n.value = 1; n.setAttribute('aria-label', 'كم قطعة انباعت');
+      const ok = el('button', 'تأكيد البيع');
+      ok.onclick = async () => {
+        const q = Number(n.value);
+        if (!Number.isInteger(q) || q < 1) return say('اكتب عدد صحيح');
+        ok.disabled = true;
+        try { await api('/rest/v1/rpc/sell_part', 'POST', { p_part: String(p.id), p_qty: q }); await load(); say('انسجل البيع، والفاتورة في الإحصائيات'); }
+        catch (e) { fail(e); ok.disabled = false; }
+      };
+      sell.replaceWith(el('div', 'كم قطعة انباعت؟'), n, ok);
     };
     a.append(sell, ed, del);
     return a;
@@ -149,8 +170,9 @@ const creds = () => ({ email: $('email').value.trim(), password: $('pass').value
 
 async function enter(sess) {
   token = sess.access_token;
+  if (sess.refresh_token) try { localStorage.setItem('rt', sess.refresh_token); } catch {}
   userId = sess.user.id;
-  [seller] = await api(`/rest/v1/sellers?user_id=eq.${userId}&select=id,name,verified`);
+  [seller] = await api(`/rest/v1/sellers?user_id=eq.${userId}&select=id,name,verified,cr_number,whatsapp`);
   $('login').hidden = true;
   $('apply').hidden = !!seller;
   if (!seller) { $('title').textContent = 'بيانات المتجر'; return say(''); }
@@ -191,9 +213,26 @@ function reset() {
   $('add').reset();
   fill('model', 'الفئة (اختر نوع السيارة أول)', []);
   $('save').textContent = 'إضافة القطعة';
-  $('cancel').hidden = true;
+  $('add').hidden = true;
+  $('new').hidden = false;
 }
 $('cancel').onclick = reset;
+
+function invoice(x) {
+  const when = new Date(x.created_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' });
+  const total = x.price * x.qty;
+  const inv = el('article', ''); inv.className = 'inv';
+  const t = document.createElement('table');
+  for (const [k, v] of [['رقم الفاتورة', x.id], ['التاريخ', when], ['القطعة', x.part_name], ['الكمية', x.qty], ['سعر الحبة', `${x.price} ريال`], ['الإجمالي', `${total} ريال`]]) {
+    const r = t.insertRow(); r.insertCell().textContent = k; r.insertCell().textContent = v;
+  }
+  inv.append(el('h2', seller.name), el('div', `السجل التجاري: ${seller.cr_number}`), el('div', seller.whatsapp ? `واتساب: ${seller.whatsapp}` : ''), t, el('p', 'فاتورة بيع (غير ضريبية)'));
+  const pr = el('button', 'طباعة أو حفظ PDF'); pr.onclick = () => print();
+  const wa = el('button', 'إرسال بالواتساب');
+  wa.onclick = () => open('https://wa.me/?text=' + encodeURIComponent(`${seller.name}\nالسجل التجاري: ${seller.cr_number}\nفاتورة رقم ${x.id}\n${when}\n${x.part_name} × ${x.qty}\nالإجمالي: ${total} ريال`), '_blank');
+  const back = el('button', 'رجوع'); back.onclick = () => stats().catch(fail);
+  $('pane2').replaceChildren(inv, pr, wa, back);
+}
 
 async function stats() {
   const sales = await api('/rest/v1/sales?select=*&order=id.desc');
@@ -207,14 +246,22 @@ async function stats() {
     box.push(el('div', `${m}: ${v} ريال`), bar);
   }
   for (const x of sales) {
-    const c = el('article', '');
-    c.append(el('b', `فاتورة رقم ${x.id}`), el('div', `${x.part_name} × ${x.qty} = ${x.price * x.qty} ريال`), el('div', new Date(x.created_at).toLocaleDateString('en-GB')));
-    box.push(c);
+    const b = el('button', `فاتورة رقم ${x.id}: ${x.part_name} (${x.price * x.qty} ريال)`);
+    b.onclick = () => invoice(x);
+    box.push(b);
   }
   const pr = el('button', 'طباعة التقرير'); pr.onclick = () => print();
   $('pane2').replaceChildren(...box, pr);
 }
 const tab = n => { $('pane1').hidden = n !== 1; $('pane2').hidden = n !== 2; };
+$('new').onclick = () => { $('add').hidden = false; $('new').hidden = true; };
+$('out').onclick = () => { try { localStorage.removeItem('rt'); } catch {} location.reload(); };
+(async () => {
+  let rt; try { rt = localStorage.getItem('rt'); } catch {}
+  if (!rt) return;
+  try { await enter(await api('/auth/v1/token?grant_type=refresh_token', 'POST', { refresh_token: rt })); }
+  catch { token = ''; say('سجل دخولك من جديد'); }
+})();
 $('t1').onclick = () => tab(1);
 $('t2').onclick = () => { tab(2); stats().catch(fail); };
 

@@ -48,6 +48,18 @@ async function api(path, method = 'GET', body) {
 }
 const fail = e => say('صار خطأ، صوّره: ' + e.message);
 
+function twoTap(b, run) {
+  const label = b.textContent;
+  b.onclick = async () => {
+    if (!b.dataset.sure) {
+      b.dataset.sure = 1; b.textContent = 'اضغط مرة ثانية للتأكيد';
+      setTimeout(() => { delete b.dataset.sure; b.textContent = label; }, 4000);
+      return;
+    }
+    b.disabled = true;
+    try { await run(); } catch (e) { fail(e); b.disabled = false; }
+  };
+}
 async function load() {
   const all = await api('/rest/v1/sellers?select=*&order=verified');
   $('list').replaceChildren(...all.map(x => {
@@ -55,10 +67,7 @@ async function load() {
     c.append(el('b', x.name), el('div', `السجل: ${x.cr_number}`), el('div', `واتساب: ${x.whatsapp || '-'}`), el('div', x.verified ? 'معتمد' : 'ينتظر أو موقوف'));
     const act = (label, method, body) => {
       const b = el('button', label);
-      b.onclick = async () => {
-        if (!confirm(`${label}: ${x.name}؟`)) return;
-        try { await api(`/rest/v1/sellers?id=eq.${x.id}`, method, body); await load(); } catch (e) { fail(e); }
-      };
+      twoTap(b, async () => { await api(`/rest/v1/sellers?id=eq.${x.id}`, method, body); await load(); });
       c.append(b);
     };
     if (x.verified) act('إيقاف', 'PATCH', { verified: false });

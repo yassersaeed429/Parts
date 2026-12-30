@@ -29,6 +29,15 @@ p{margin:8px 0 0;font-size:14px}
 #store:not(:empty){padding:12px 16px 0}#store h2{margin:0}
 .shop,#store a,footer a{display:inline-block;margin-top:10px;color:inherit}
 footer{padding:16px;display:flex;gap:16px}
+.card{display:flex;flex-direction:column;gap:6px;text-align:start;border-radius:12px;padding:10px;line-height:1.4}
+.card img,.ph{width:100%;height:120px;object-fit:contain;background:#fff;border-radius:8px}
+.ph{display:grid;place-items:center;font-size:44px;color:#b8922e;flex:none}
+.card span{font-size:13px}.card strong{margin-top:auto;font-size:17px}.card em{color:#b3261e;font-style:normal}
+dialog{width:100%;max-width:520px;max-height:90vh;margin:auto auto 0;border:0;border-top:4px solid var(--gold);border-radius:16px 16px 0 0;padding:16px;background:var(--white);color:var(--black)}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog img{display:block;width:100%;height:200px;object-fit:contain;background:#fff;margin-top:12px}
+dialog .ph{margin-top:12px}dialog h2{margin:12px 0 4px}.price{font-size:22px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:10px 16px;margin:16px 0}dt{opacity:.7}dd{margin:0}
 </style>
 </head>
 <body>
@@ -41,6 +50,7 @@ footer{padding:16px;display:flex;gap:16px}
 <nav id="cats"></nav>
 <div id="status">جاري التحميل…</div>
 <main id="list"></main>
+<dialog id="sheet"></dialog>
 <footer><a href="seller.html">دخول وتسجيل البائعين</a><a href="policy.html">السياسات</a></footer>
 <script>
 const URL_ = 'https://qdenvephmrjqwjuhhgee.supabase.co';
@@ -63,6 +73,35 @@ fill('year', 'الموديل', YEARS);
 $('maker').onchange = () => { fill('model', 'الفئة', MODELS[$('maker').value] || []); render(); };
 $('model').onchange = $('year').onchange = () => render();
 
+function photo(p) {
+  if (!p.image_url) { const d = el('div', '⚙'); d.className = 'ph'; return d; }
+  const i = document.createElement('img'); i.src = p.image_url; i.alt = p.name; return i;
+}
+
+function details(p) {
+  const s = p.sellers, dl = document.createElement('dl');
+  const rows = [['النوع', p.type], ['السيارة', p.car], ['الموديل', p.year_from && `${p.year_from} إلى ${p.year_to}`],
+    ['التوفر', p.quantity > 0 ? 'متوفرة' : 'نفدت'], ['البائع', `${s.name} ✓ موثّق`], ['السجل التجاري', s.cr_number]];
+  for (const [k, v] of rows) dl.append(el('dt', k), el('dd', v || '-'));
+  const close = el('button', 'إغلاق');
+  close.onclick = () => $('sheet').close();
+  const price = el('strong', `${p.price} ريال`);
+  price.className = 'price';
+  const box = [close, photo(p), el('h2', p.name), price, dl];
+  const phone = (s.whatsapp || '').replace(/\D/g, '');
+  if (phone) {
+    const a = el('a', 'اطلب أو استفسر واتساب');
+    a.className = 'wa';
+    a.href = `https://wa.me/${phone}?text=${encodeURIComponent(`السلام عليكم، أبي أستفسر عن: ${p.name}، السعر ${p.price} ريال`)}`;
+    a.target = '_blank'; a.rel = 'noopener';
+    box.push(a);
+  }
+  const link = el('a', 'كل قطع هذا المحل');
+  link.className = 'shop'; link.href = `?store=${s.id}`;
+  $('sheet').replaceChildren(...box, link);
+  $('sheet').showModal();
+}
+
 function render() {
   const q = $('q').value.trim().toLowerCase();
   const mk = $('maker').value, md = $('model').value, y = +$('year').value;
@@ -72,32 +111,14 @@ function render() {
     (cat === 'الكل' || p.type === cat) &&
     `${p.name} ${p.car}`.toLowerCase().includes(q));
   $('list').replaceChildren(...shown.map(p => {
-    const d = document.createElement('details');
-    const s = document.createElement('summary');
-    if (p.image_url) { const i = document.createElement('img'); i.src = p.image_url; i.alt = p.name; s.append(i); }
-    s.append(el('b', p.name), el('span', p.type || ''), el('strong', `${p.price} ريال${p.quantity > 0 ? '' : ' (نفدت)'}`));
-    d.append(s,
-      el('p', `السيارة: ${p.car || '-'}`),
-      el('p', p.year_from ? `الموديل: ${p.year_from} إلى ${p.year_to}` : ''),
-      el('p', `البائع: ${p.sellers.name}`),
-      el('p', `السجل التجاري: ${p.sellers.cr_number}`),
-      el('p', 'بائع موثّق'));
-    const link = el('a', 'كل قطع هذا المحل');
-    link.href = `?store=${p.sellers.id}`;
-    link.className = 'shop';
-    d.append(link);
-    const phone = (p.sellers.whatsapp || '').replace(/\D/g, '');
-    if (phone) {
-      const a = el('a', 'اطلب أو استفسر واتساب');
-      a.className = 'wa';
-      a.href = `https://wa.me/${phone}?text=${encodeURIComponent(`السلام عليكم، أبي أستفسر عن: ${p.name}، السعر ${p.price} ريال`)}`;
-      a.target = '_blank';
-      a.rel = 'noopener';
-      d.append(a);
-    }
-    return d;
+    const c = el('button', '');
+    c.className = 'card';
+    c.append(photo(p), el('b', p.name), el('span', p.car || ''), el('strong', `${p.price} ريال`));
+    if (!(p.quantity > 0)) c.append(el('em', 'نفدت'));
+    c.onclick = () => details(p);
+    return c;
   }));
-  $('status').textContent = shown.length ? '' : 'ما فيه قطع مطابقة';
+  $('status').textContent = shown.length ? `عدد القطع: ${shown.length}` : 'ما فيه قطع مطابقة';
 }
 
 function renderCats() {
