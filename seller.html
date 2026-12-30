@@ -20,6 +20,8 @@ article button{margin:10px 0 0;background:var(--card);color:var(--ink)}
 article img{display:block;width:100%;height:160px;object-fit:contain;margin-bottom:8px}
 label{display:block;margin-bottom:6px}
 [hidden]{display:none}
+.tabs{display:flex;gap:8px}.bar{height:14px;background:var(--gold);border-radius:4px}.row{display:flex;gap:8px}
+@media print{header,.tabs,button,form{display:none!important}}
 </style>
 </head>
 <body>
@@ -30,8 +32,18 @@ label{display:block;margin-bottom:6px}
 <input id="email" type="email" placeholder="الإيميل" required autocomplete="username">
 <input id="pass" type="password" placeholder="كلمة المرور" required autocomplete="current-password">
 <button>دخول</button>
+<button type="button" id="signup">تسجيل حساب جديد</button>
+<a href="policy.html">بالتسجيل أنت توافق على السياسات</a>
+</form>
+<form id="apply" hidden>
+<input name="name" placeholder="اسم المحل" required>
+<input name="cr_number" placeholder="رقم السجل التجاري" inputmode="numeric" pattern="[0-9]{10}" title="10 أرقام" required>
+<input name="whatsapp" placeholder="واتساب مثل 9665xxxxxxxx" inputmode="numeric" pattern="9665[0-9]{8}" required>
+<button>أرسل طلب المتجر</button>
 </form>
 <section id="dash" hidden>
+<div class="tabs"><button type="button" id="t1">القطع</button><button type="button" id="t2">الإحصائيات</button></div>
+<div id="pane1">
 <form id="add">
 <input name="name" placeholder="اسم القطعة" required>
 <select name="type" required><option value="">نوع القطعة</option><option>مكينة</option><option>قير</option><option>كهرباء</option><option>تبريد</option><option>عضلات ومساعدات</option><option>فرامل</option><option>بودي</option><option>ديكور</option><option>استهلاكية</option><option>أخرى</option></select>
@@ -43,15 +55,18 @@ label{display:block;margin-bottom:6px}
 <input name="quantity" type="number" min="0" placeholder="الكمية" required>
 <label for="img">صورة القطعة (اختياري)</label>
 <input id="img" type="file" accept="image/*">
-<button>إضافة القطعة</button>
+<button id="save">إضافة القطعة</button>
+<button type="button" id="cancel" hidden>إلغاء التعديل</button>
 </form>
 <div id="list"></div>
+</div>
+<div id="pane2" hidden></div>
 </section>
 </main>
 <script>
 const BASE = 'https://qdenvephmrjqwjuhhgee.supabase.co';
 const KEY = 'sb_publishable_8nfghLmDZwY6DqGyXtA82g_80IeglYH';
-let token = '', seller, userId;
+let token = '', seller, userId, editId = null;
 const $ = id => document.getElementById(id);
 const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
 const say = t => $('msg').textContent = t;
@@ -96,7 +111,7 @@ async function upload(file) {
 }
 
 async function load() {
-  const parts = await api(`/rest/v1/parts?seller_id=eq.${seller.id}&select=id,name,car,price,quantity,image_url&order=id.desc`);
+  const parts = await api(`/rest/v1/parts?seller_id=eq.${seller.id}&select=*&order=id.desc`);
   $('list').replaceChildren(...parts.map(p => {
     const a = document.createElement('article');
     const del = el('button', 'حذف');
@@ -106,43 +121,119 @@ async function load() {
       catch (e) { fail(e); }
     };
     if (p.image_url) { const i = document.createElement('img'); i.src = p.image_url; i.alt = p.name; a.append(i); }
-    a.append(el('b', p.name), el('div', `${p.car} | ${p.price} ريال | الكمية ${p.quantity}`), del);
+    a.append(el('b', p.name), el('div', `${p.car} | ${p.price} ريال | الكمية ${p.quantity} | المباع ${p.sold || 0}`));
+    const ed = el('button', 'تعديل');
+    ed.onclick = () => {
+      editId = p.id;
+      const f = $('add');
+      for (const k of ['name','type','maker','price','quantity','year_from','year_to']) f.elements[k].value = p[k] ?? '';
+      $('maker').onchange();
+      $('model').value = p.model ?? '';
+      $('save').textContent = 'حفظ التعديل';
+      $('cancel').hidden = false;
+      f.scrollIntoView();
+    };
+    const sell = el('button', 'سجّل بيع');
+    sell.onclick = async () => {
+      const n = Number(prompt('كم قطعة انباعت؟', '1'));
+      if (!Number.isInteger(n) || n < 1) return;
+      try { await api('/rest/v1/rpc/sell_part', 'POST', { p_part: String(p.id), p_qty: n }); await load(); say('انسجل البيع'); }
+      catch (e) { fail(e); }
+    };
+    a.append(sell, ed, del);
     return a;
   }));
+}
+
+const creds = () => ({ email: $('email').value.trim(), password: $('pass').value });
+
+async function enter(sess) {
+  token = sess.access_token;
+  userId = sess.user.id;
+  [seller] = await api(`/rest/v1/sellers?user_id=eq.${userId}&select=id,name,verified`);
+  $('login').hidden = true;
+  $('apply').hidden = !!seller;
+  if (!seller) { $('title').textContent = 'بيانات المتجر'; return say(''); }
+  $('title').textContent = seller.name;
+  if (!seller.verified) return say('طلبك تحت المراجعة، ارجع بعد الاعتماد');
+  $('dash').hidden = false;
+  await load();
+  say('');
 }
 
 $('login').onsubmit = async ev => {
   ev.preventDefault();
   say('لحظة…');
+  try { await enter(await api('/auth/v1/token?grant_type=password', 'POST', creds())); }
+  catch (e) { fail(e); }
+};
+
+$('signup').onclick = async () => {
+  if (!$('login').reportValidity()) return;
+  say('لحظة…');
   try {
-    const s = await api('/auth/v1/token?grant_type=password', 'POST',
-      { email: $('email').value.trim(), password: $('pass').value });
-    token = s.access_token;
-    userId = s.user.id;
-    [seller] = await api(`/rest/v1/sellers?user_id=eq.${s.user.id}&select=id,name`);
-    if (!seller) return say('حسابك ما هو مربوط بمتجر موثّق');
-    $('title').textContent = seller.name;
-    $('login').hidden = true;
-    $('dash').hidden = false;
-    await load();
-    say('');
+    const r = await api('/auth/v1/signup', 'POST', creds());
+    if (r.access_token) await enter(r);
+    else say('أكد إيميلك من الرسالة، وبعدها اضغط دخول');
   } catch (e) { fail(e); }
 };
+
+$('apply').onsubmit = async ev => {
+  ev.preventDefault();
+  try {
+    await api('/rest/v1/sellers', 'POST', { ...Object.fromEntries(new FormData(ev.target)), user_id: userId, verified: false });
+    await enter({ access_token: token, user: { id: userId } });
+  } catch (e) { fail(e); }
+};
+
+function reset() {
+  editId = null;
+  $('add').reset();
+  fill('model', 'الفئة (اختر نوع السيارة أول)', []);
+  $('save').textContent = 'إضافة القطعة';
+  $('cancel').hidden = true;
+}
+$('cancel').onclick = reset;
+
+async function stats() {
+  const sales = await api('/rest/v1/sales?select=*&order=id.desc');
+  const sum = l => l.reduce((t, x) => t + x.price * x.qty, 0);
+  const months = {};
+  for (const x of sales) { const m = x.created_at.slice(0, 7); months[m] = (months[m] || 0) + x.price * x.qty; }
+  const max = Math.max(1, ...Object.values(months));
+  const box = [el('h2', `المبيعات: ${sum(sales)} ريال`), el('p', `القطع المباعة: ${sales.reduce((t, x) => t + x.qty, 0)}، عدد الفواتير: ${sales.length}`)];
+  for (const [m, v] of Object.entries(months).sort()) {
+    const bar = el('div', ''); bar.className = 'bar'; bar.style.width = `${v / max * 100}%`;
+    box.push(el('div', `${m}: ${v} ريال`), bar);
+  }
+  for (const x of sales) {
+    const c = el('article', '');
+    c.append(el('b', `فاتورة رقم ${x.id}`), el('div', `${x.part_name} × ${x.qty} = ${x.price * x.qty} ريال`), el('div', new Date(x.created_at).toLocaleDateString('en-GB')));
+    box.push(c);
+  }
+  const pr = el('button', 'طباعة التقرير'); pr.onclick = () => print();
+  $('pane2').replaceChildren(...box, pr);
+}
+const tab = n => { $('pane1').hidden = n !== 1; $('pane2').hidden = n !== 2; };
+$('t1').onclick = () => tab(1);
+$('t2').onclick = () => { tab(2); stats().catch(fail); };
 
 $('add').onsubmit = async ev => {
   ev.preventDefault();
   const f = ev.target, v = Object.fromEntries(new FormData(f));
   if (+v.year_from > +v.year_to) return say('موديل البداية أكبر من موديل النهاية');
-  const btn = f.querySelector('button');
+  const btn = $('save');
   btn.disabled = true;
   try {
     const file = $('img').files[0];
     if (file) { say('نرفع الصورة…'); v.image_url = await upload(file); }
-    await api('/rest/v1/parts', 'POST', { ...v, car: `${v.maker} ${v.model}`, year_from: +v.year_from, year_to: +v.year_to, price: +v.price, quantity: +v.quantity, sold: 0, seller: seller.name, seller_id: seller.id });
-    f.reset();
-    fill('model', 'الفئة (اختر نوع السيارة أول)', []);
+    const row = { ...v, car: `${v.maker} ${v.model}`, year_from: +v.year_from, year_to: +v.year_to, price: +v.price, quantity: +v.quantity };
+    if (editId === null) await api('/rest/v1/parts', 'POST', { ...row, sold: 0, seller: seller.name, seller_id: seller.id });
+    else await api(`/rest/v1/parts?id=eq.${editId}`, 'PATCH', row);
+    const done = editId === null ? 'انضافت القطعة' : 'انحفظ التعديل';
+    reset();
     await load();
-    say('انضافت القطعة');
+    say(done);
   } catch (e) { fail(e); }
   btn.disabled = false;
 };

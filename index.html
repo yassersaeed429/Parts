@@ -26,6 +26,9 @@ summary b{display:block;font-size:17px;margin-bottom:4px}
 summary strong{display:block;margin-top:8px}
 p{margin:8px 0 0;font-size:14px}
 .wa{display:block;margin-top:10px;padding:10px;border-radius:8px;background:#0f6b3a;color:#fff;text-align:center;text-decoration:none}
+#store:not(:empty){padding:12px 16px 0}#store h2{margin:0}
+.shop,#store a,footer a{display:inline-block;margin-top:10px;color:inherit}
+footer{padding:16px;display:flex;gap:16px}
 </style>
 </head>
 <body>
@@ -34,13 +37,16 @@ p{margin:8px 0 0;font-size:14px}
 <input id="q" type="search" placeholder="ابحث باسم القطعة أو السيارة">
 <div class="filters"><select id="maker" aria-label="نوع السيارة"></select><select id="model" aria-label="الفئة"></select><select id="year" aria-label="الموديل"></select></div>
 </header>
+<div id="store"></div>
 <nav id="cats"></nav>
 <div id="status">جاري التحميل…</div>
 <main id="list"></main>
+<footer><a href="seller.html">دخول وتسجيل البائعين</a><a href="policy.html">السياسات</a></footer>
 <script>
 const URL_ = 'https://qdenvephmrjqwjuhhgee.supabase.co';
 const KEY = 'sb_publishable_8nfghLmDZwY6DqGyXtA82g_80IeglYH';
 let parts = [], cat = 'الكل';
+const STORE = new URLSearchParams(location.search).get('store');
 const $ = id => document.getElementById(id);
 const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
 
@@ -69,13 +75,17 @@ function render() {
     const d = document.createElement('details');
     const s = document.createElement('summary');
     if (p.image_url) { const i = document.createElement('img'); i.src = p.image_url; i.alt = p.name; s.append(i); }
-    s.append(el('b', p.name), el('span', p.type || ''), el('strong', `${p.price} ريال`));
+    s.append(el('b', p.name), el('span', p.type || ''), el('strong', `${p.price} ريال${p.quantity > 0 ? '' : ' (نفدت)'}`));
     d.append(s,
       el('p', `السيارة: ${p.car || '-'}`),
       el('p', p.year_from ? `الموديل: ${p.year_from} إلى ${p.year_to}` : ''),
       el('p', `البائع: ${p.sellers.name}`),
       el('p', `السجل التجاري: ${p.sellers.cr_number}`),
       el('p', 'بائع موثّق'));
+    const link = el('a', 'كل قطع هذا المحل');
+    link.href = `?store=${p.sellers.id}`;
+    link.className = 'shop';
+    d.append(link);
     const phone = (p.sellers.whatsapp || '').replace(/\D/g, '');
     if (phone) {
       const a = el('a', 'اطلب أو استفسر واتساب');
@@ -102,10 +112,17 @@ function renderCats() {
 
 async function load() {
   try {
-    const r = await fetch(`${URL_}/rest/v1/parts?select=name,type,car,maker,model,year_from,year_to,price,image_url,sellers!inner(name,cr_number,whatsapp)`,
+    const r = await fetch(`${URL_}/rest/v1/parts?select=quantity,name,type,car,maker,model,year_from,year_to,price,image_url,sellers!inner(id,name,cr_number,whatsapp)`,
       { headers: { apikey: KEY } });
     if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
     parts = await r.json();
+    if (STORE) {
+      parts = parts.filter(p => String(p.sellers.id) === STORE);
+      const back = el('a', 'رجوع لكل المحلات');
+      back.href = 'index.html';
+      const s = parts[0]?.sellers;
+      $('store').replaceChildren(...(s ? [el('h2', s.name), el('p', `بائع موثّق، السجل التجاري: ${s.cr_number}`)] : []), back);
+    }
     renderCats();
     render();
   } catch (e) {
