@@ -70,10 +70,33 @@ async function load() {
       twoTap(b, async () => { await api(`/rest/v1/sellers?id=eq.${x.id}`, method, body); await load(); });
       c.append(b);
     };
-    if (x.verified) act('إيقاف', 'PATCH', { verified: false });
-    else { act('اعتماد', 'PATCH', { verified: true }); act('رفض وحذف', 'DELETE'); }
+    c.append(el('div', `الاشتراك: ${!x.sub_until ? 'ما فيه' : new Date(x.sub_until) >= new Date() ? 'لين ' + x.sub_until : 'منتهي ' + x.sub_until}`));
+    if (x.note) c.append(el('div', 'السبب: ' + x.note));
+    const why = document.createElement('input'); why.placeholder = 'سبب الرفض أو الإيقاف';
+    c.append(why);
+    const stop = el('button', x.verified ? 'إيقاف' : 'رفض');
+    twoTap(stop, async () => {
+      if (!why.value.trim()) throw new Error('اكتب السبب أول');
+      await api(`/rest/v1/sellers?id=eq.${x.id}`, 'PATCH', { verified: false, note: why.value.trim() }); await load();
+    });
+    c.append(stop);
+    if (!x.verified) { act('اعتماد', 'PATCH', { verified: true, note: null }); act('حذف الطلب', 'DELETE'); }
+    const d = new Date(Math.max(Date.now(), new Date(x.sub_until || 0)));
+    d.setMonth(d.getMonth() + 1);
+    act('مدد الاشتراك شهر', 'PATCH', { sub_until: d.toISOString().slice(0, 10) });
     return c;
   }));
+  const [parts, reports, orders] = await Promise.all(['parts?select=id,name,seller', 'reports?order=id.desc', 'orders?order=id.desc'].map(q => api('/rest/v1/' + q)));
+  $('list').prepend(el('p', `المحلات ${all.length} | طلبات التسجيل أو الموقوفة ${all.filter(x => !x.verified).length} | القطع ${parts.length} | الطلبات ${orders.length}`));
+  const row = (lines, label, path) => {
+    const c = el('article', ''), b = el('button', label);
+    twoTap(b, async () => { await api('/rest/v1/' + path, 'DELETE'); await load(); });
+    c.append(...lines.map(t => el('div', t)), b);
+    return c;
+  };
+  $('list').append(el('h2', 'البلاغات'), ...reports.map(r => row([r.part_name, r.note], 'إغلاق البلاغ', `reports?id=eq.${r.id}`)),
+    el('h2', 'كل القطع'), ...parts.map(p => row([p.name, p.seller], 'حذف قطعة مقلدة', `parts?id=eq.${p.id}`)),
+    el('h2', 'كل الطلبات'), ...orders.map(o => el('article', `${o.part_name} | ${o.customer_name} | ${o.status}`)));
   say('تأكد من السجل في وزارة التجارة قبل الاعتماد');
 }
 $('login').onsubmit = async ev => {

@@ -38,11 +38,14 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 dialog img{display:block;width:100%;height:200px;object-fit:contain;background:#fff;margin-top:12px}
 dialog .ph{margin-top:12px}dialog h2{margin:12px 0 4px}.price{font-size:22px}
 dl{display:grid;grid-template-columns:auto 1fr;gap:10px 16px;margin:16px 0}dt{opacity:.7}dd{margin:0}
+body.t-dark{--blue:#05070d;--white:#151b28;--black:#f2f2f2;--bg:#0b0f18;color-scheme:dark}
+dialog input,dialog select,dialog textarea,dialog form button{width:100%;margin-top:8px;padding:10px}
 </style>
 </head>
 <body>
 <header>
 <h1>قطع الغيار الأصلية</h1>
+<button id="cartBtn" style="margin-bottom:8px">السلة</button>
 <input id="q" type="search" placeholder="ابحث باسم القطعة أو السيارة">
 <div class="filters"><select id="maker" aria-label="نوع السيارة"></select><select id="model" aria-label="الفئة"></select><select id="year" aria-label="الموديل"></select></div>
 </header>
@@ -81,13 +84,16 @@ function photo(p) {
 function details(p) {
   const s = p.sellers, dl = document.createElement('dl');
   const rows = [['النوع', p.type], ['السيارة', p.car], ['الموديل', p.year_from && `${p.year_from} إلى ${p.year_to}`],
-    ['التوفر', p.quantity > 0 ? 'متوفرة' : 'نفدت'], ['البائع', `${s.name} ✓ موثّق`], ['السجل التجاري', s.cr_number]];
-  for (const [k, v] of rows) dl.append(el('dt', k), el('dd', v || '-'));
+    ['رقم القطعة', p.part_number], ['التوفر', p.quantity > 0 ? 'متوفرة' : 'نفدت']].filter(r => r[1]);
+  for (const [k, v] of rows) dl.append(el('dt', k), el('dd', v));
   const close = el('button', 'إغلاق');
   close.onclick = () => $('sheet').close();
   const price = el('strong', `${p.price} ريال`);
   price.className = 'price';
-  const box = [close, photo(p), el('h2', p.name), price, dl];
+  const more = (p.images || []).map(u => { const i = document.createElement('img'); i.src = u; i.alt = p.name; return i; });
+  const add = el('button', cart.includes(String(p.id)) ? 'في السلة' : 'أضف للسلة');
+  add.onclick = () => { if (!cart.includes(String(p.id))) cart.push(String(p.id)); saveCart(); add.textContent = 'في السلة'; };
+  const box = [close, photo(p), ...more, el('h2', p.name), price, dl, ...(p.quantity > 0 ? [add] : [])];
   const phone = (s.whatsapp || '').replace(/\D/g, '');
   if (phone) {
     const a = el('a', 'اطلب أو استفسر واتساب');
@@ -98,10 +104,95 @@ function details(p) {
   }
   const link = el('a', 'كل قطع هذا المحل');
   link.className = 'shop'; link.href = `?store=${s.id}`;
-  $('sheet').replaceChildren(...box, link);
+  const who = document.createElement('details');
+  who.append(el('summary', `${s.name} ✓ موثّق`), el('p', `السجل التجاري: ${s.cr_number}${s.district ? '، الحي: ' + s.district : ''}`), link);
+  if (p.quantity > 0) box.push(orderForm(p, phone));
+  const rep = el('button', 'بلّغ عن قطعة مقلدة');
+  rep.onclick = () => {
+    const t = document.createElement('textarea'), ok = el('button', 'إرسال البلاغ');
+    t.placeholder = 'وش المشكلة؟';
+    ok.onclick = () => post('reports', { part_id: String(p.id), part_name: p.name, note: t.value }).then(() => ok.replaceWith(el('p', 'وصلنا بلاغك'))).catch(() => alert('ما انرسل، اكتب وش المشكلة'));
+    rep.replaceWith(t, ok);
+  };
+  $('sheet').replaceChildren(...box, who, rep);
   $('sheet').showModal();
 }
 
+async function post(path, body) {
+  const r = await fetch(`${URL_}/rest/v1/${path}`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(r.status);
+}
+function orderForm(p, phone) {
+  const f = document.createElement('form'), name = document.createElement('input'), mob = document.createElement('input'), how = document.createElement('select');
+  const opts = p.sellers.delivery?.length ? p.sellers.delivery : [{ label: 'استلام من المحل', price: 0 }];
+  opts.forEach((d, i) => how.add(new Option(`${d.label}: ${d.price} ريال ${d.time || ''}`, i)));
+  name.placeholder = 'اسمك'; name.required = mob.required = true; name.minLength = 2;
+  mob.placeholder = 'جوالك 05xxxxxxxx'; mob.pattern = '05[0-9]{8}'; mob.inputMode = 'numeric';
+  const total = el('p', ''), sum = () => p.price + +opts[how.value].price;
+  how.onchange = () => total.textContent = `الإجمالي: ${sum()} ريال (التوصيل مسؤولية المحل)`;
+  how.onchange();
+  const b = el('button', 'اشتر الآن');
+  f.append(name, mob, how, total, b);
+  f.onsubmit = async ev => {
+    ev.preventDefault(); b.disabled = true;
+    try {
+      await post('rpc/place_order', { p_part: String(p.id), p_name: name.value, p_phone: mob.value, p_delivery: +how.value });
+      f.replaceChildren(el('p', 'انحفظ طلبك'));
+      if (phone) {
+        const a = el('a', 'أرسله للمحل واتساب'); a.className = 'wa'; a.target = '_blank';
+        a.href = `https://wa.me/${phone}?text=${encodeURIComponent(`طلب: ${p.name}\nالاسم: ${name.value}\nالجوال: ${mob.value}\n${opts[how.value].label}\nالإجمالي: ${sum()} ريال`)}`;
+        f.append(a);
+      }
+    } catch { b.disabled = false; total.textContent = 'ما انحفظ الطلب، حاول مرة ثانية'; }
+  };
+  return f;
+}
+let cart = [];
+try { cart = JSON.parse(localStorage.getItem('cart')) || []; } catch {}
+function saveCart() {
+  try { localStorage.setItem('cart', JSON.stringify(cart)); } catch {}
+  $('cartBtn').textContent = `السلة (${cart.length})`;
+}
+saveCart();
+function showCart() {
+  const items = parts.filter(p => cart.includes(String(p.id)) && p.quantity > 0);
+  const close = el('button', 'إغلاق'); close.onclick = () => $('sheet').close();
+  const f = document.createElement('form'), name = document.createElement('input'), mob = document.createElement('input'), total = el('p', '');
+  name.placeholder = 'اسمك'; name.minLength = 2; mob.placeholder = 'جوالك 05xxxxxxxx'; mob.pattern = '05[0-9]{8}'; name.required = mob.required = true;
+  const stores = [...new Map(items.map(p => [p.sellers.id, p.sellers])).values()].map(s => {
+    const list = items.filter(p => p.sellers.id === s.id), how = document.createElement('select');
+    const opts = s.delivery?.length ? s.delivery : [{ label: 'استلام من المحل', price: 0 }];
+    opts.forEach((d, i) => how.add(new Option(`${d.label}: ${d.price} ريال ${d.time || ''}`, i)));
+    f.append(el('h3', s.name));
+    for (const p of list) {
+      const x = el('button', `${p.name}، ${p.price} ريال (احذف)`); x.type = 'button';
+      x.onclick = () => { cart = cart.filter(i => i !== String(p.id)); saveCart(); showCart(); };
+      f.append(x);
+    }
+    f.append(how);
+    return { s, list, how, opts };
+  });
+  const sum = t => t.list.reduce((a, p) => a + +p.price, +t.opts[t.how.value].price);
+  const calc = () => total.textContent = `الإجمالي مع التوصيل: ${stores.reduce((a, t) => a + sum(t), 0)} ريال`;
+  stores.forEach(t => t.how.onchange = calc); calc();
+  const b = el('button', 'اطلب الكل');
+  f.append(name, mob, total, b);
+  f.onsubmit = async ev => {
+    ev.preventDefault(); b.disabled = true;
+    try {
+      await post('rpc/place_cart', { p_parts: items.map(p => String(p.id)), p_name: name.value, p_phone: mob.value, p_ways: Object.fromEntries(stores.map(t => [t.s.id, +t.how.value])) });
+      cart = []; saveCart();
+      f.replaceChildren(el('p', 'انحفظ طلبك'), ...stores.filter(t => t.s.whatsapp).map(t => {
+        const a = el('a', `أرسل الطلب لـ ${t.s.name}`); a.className = 'wa'; a.target = '_blank';
+        a.href = `https://wa.me/${t.s.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(`طلب: ${t.list.map(p => p.name).join('، ')}\nالاسم: ${name.value}\nالجوال: ${mob.value}\n${t.opts[t.how.value].label}\nالإجمالي: ${sum(t)} ريال`)}`;
+        return a;
+      }));
+    } catch { b.disabled = false; total.textContent = 'ما انحفظ الطلب، حاول مرة ثانية'; }
+  };
+  $('sheet').replaceChildren(close, items.length ? f : el('p', 'السلة فاضية'));
+  if (!$('sheet').open) $('sheet').showModal();
+}
+$('cartBtn').onclick = showCart;
 function render() {
   const q = $('q').value.trim().toLowerCase();
   const mk = $('maker').value, md = $('model').value, y = +$('year').value;
@@ -133,7 +224,7 @@ function renderCats() {
 
 async function load() {
   try {
-    const r = await fetch(`${URL_}/rest/v1/parts?select=quantity,name,type,car,maker,model,year_from,year_to,price,image_url,sellers!inner(id,name,cr_number,whatsapp)`,
+    const r = await fetch(`${URL_}/rest/v1/parts?select=id,images,part_number,quantity,name,type,car,maker,model,year_from,year_to,price,image_url,sellers!inner(id,name,cr_number,whatsapp,district,delivery,theme)`,
       { headers: { apikey: KEY } });
     if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
     parts = await r.json();
@@ -142,6 +233,7 @@ async function load() {
       const back = el('a', 'رجوع لكل المحلات');
       back.href = 'index.html';
       const s = parts[0]?.sellers;
+      document.body.classList.toggle('t-dark', s?.theme === 'dark');
       $('store').replaceChildren(...(s ? [el('h2', s.name), el('p', `بائع موثّق، السجل التجاري: ${s.cr_number}`)] : []), back);
     }
     renderCats();

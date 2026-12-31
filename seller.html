@@ -34,6 +34,7 @@ label{display:block;margin-bottom:6px}
 <input id="email" type="email" placeholder="الإيميل" required autocomplete="username">
 <input id="pass" type="password" placeholder="كلمة المرور" required autocomplete="current-password">
 <button>دخول</button>
+<button type="button" id="forgot">نسيت كلمة المرور</button>
 <button type="button" id="signup">تسجيل حساب جديد</button>
 <a href="policy.html">بالتسجيل أنت توافق على السياسات</a>
 </form>
@@ -44,7 +45,7 @@ label{display:block;margin-bottom:6px}
 <button>أرسل طلب المتجر</button>
 </form>
 <section id="dash" hidden>
-<div class="tabs"><button type="button" id="t1">القطع</button><button type="button" id="t2">الإحصائيات</button></div>
+<div class="tabs"><button type="button" id="t1">القطع</button><button type="button" id="t2">الإحصائيات</button><button type="button" id="t3">الطلبات</button><button type="button" id="t4">المتجر</button></div>
 <div id="pane1">
 <button type="button" id="new">+ أضف قطعة</button>
 <form id="add" hidden>
@@ -54,16 +55,18 @@ label{display:block;margin-bottom:6px}
 <select id="model" name="model" required></select>
 <select id="y1" name="year_from" required></select>
 <select id="y2" name="year_to" required></select>
+<input name="part_number" placeholder="رقم القطعة الأصلي">
 <input name="price" type="number" min="1" step="any" placeholder="السعر بالريال" required>
 <input name="quantity" type="number" min="0" placeholder="الكمية" required>
-<label for="img">صورة القطعة (اختياري)</label>
-<input id="img" type="file" accept="image/*">
+<label for="img">صور القطعة (لين 4، اختياري)</label>
+<input id="img" type="file" accept="image/*" multiple>
 <button id="save">إضافة القطعة</button>
 <button type="button" id="cancel">إلغاء</button>
 </form>
 <div id="list"></div>
 </div>
-<div id="pane2" hidden></div>
+<div id="pane2" hidden></div><div id="pane3" hidden></div>
+<form id="pane4" hidden></form>
 <button type="button" id="out">تسجيل خروج</button>
 </section>
 </main>
@@ -139,7 +142,7 @@ async function load() {
     ed.onclick = () => {
       editId = p.id;
       const f = $('add');
-      for (const k of ['name','type','maker','price','quantity','year_from','year_to']) f.elements[k].value = p[k] ?? '';
+      for (const k of ['name','part_number','type','maker','price','quantity','year_from','year_to']) f.elements[k].value = p[k] ?? '';
       $('maker').onchange();
       $('model').value = p.model ?? '';
       $('save').textContent = 'حفظ التعديل';
@@ -172,15 +175,15 @@ async function enter(sess) {
   token = sess.access_token;
   if (sess.refresh_token) try { localStorage.setItem('rt', sess.refresh_token); } catch {}
   userId = sess.user.id;
-  [seller] = await api(`/rest/v1/sellers?user_id=eq.${userId}&select=id,name,verified,cr_number,whatsapp`);
+  [seller] = await api(`/rest/v1/sellers?user_id=eq.${userId}&select=id,name,verified,cr_number,whatsapp,district,theme,delivery,note,sub_until`);
   $('login').hidden = true;
   $('apply').hidden = !!seller;
   if (!seller) { $('title').textContent = 'بيانات المتجر'; return say(''); }
   $('title').textContent = seller.name;
-  if (!seller.verified) return say('طلبك تحت المراجعة، ارجع بعد الاعتماد');
+  if (!seller.verified) return say(seller.note ? 'المتجر مرفوض أو موقوف، السبب: ' + seller.note : 'طلبك تحت المراجعة، ارجع بعد الاعتماد');
   $('dash').hidden = false;
   await load();
-  say('');
+  say(seller.sub_until ? 'اشتراكك لين ' + seller.sub_until : '');
 }
 
 $('login').onsubmit = async ev => {
@@ -223,7 +226,7 @@ function invoice(x) {
   const total = x.price * x.qty;
   const inv = el('article', ''); inv.className = 'inv';
   const t = document.createElement('table');
-  for (const [k, v] of [['رقم الفاتورة', x.id], ['التاريخ', when], ['القطعة', x.part_name], ['الكمية', x.qty], ['سعر الحبة', `${x.price} ريال`], ['الإجمالي', `${total} ريال`]]) {
+  for (const [k, v] of [['رقم الفاتورة', x.id], ['التاريخ', when], ['القطعة', x.part_name], ['الكمية', x.qty], ['سعر الحبة', `${x.price} ريال`], ['الإجمالي', `${total} ريال`], ['العميل', x.customer_name || '-'], ['جوال العميل', x.customer_phone || '-']]) {
     const r = t.insertRow(); r.insertCell().textContent = k; r.insertCell().textContent = v;
   }
   inv.append(el('h2', seller.name), el('div', `السجل التجاري: ${seller.cr_number}`), el('div', seller.whatsapp ? `واتساب: ${seller.whatsapp}` : ''), t, el('p', 'فاتورة بيع (غير ضريبية)'));
@@ -253,15 +256,83 @@ async function stats() {
   const pr = el('button', 'طباعة التقرير'); pr.onclick = () => print();
   $('pane2').replaceChildren(...box, pr);
 }
-const tab = n => { $('pane1').hidden = n !== 1; $('pane2').hidden = n !== 2; };
+const tab = n => { $('pane1').hidden = n !== 1; $('pane2').hidden = n !== 2; $('pane3').hidden = n !== 3; $('pane4').hidden = n !== 4; };
 $('new').onclick = () => { $('add').hidden = false; $('new').hidden = true; };
 $('out').onclick = () => { try { localStorage.removeItem('rt'); } catch {} location.reload(); };
 (async () => {
   let rt; try { rt = localStorage.getItem('rt'); } catch {}
-  if (!rt) return;
+  if (!rt || location.hash.includes('type=recovery')) return;
   try { await enter(await api('/auth/v1/token?grant_type=refresh_token', 'POST', { refresh_token: rt })); }
   catch { token = ''; say('سجل دخولك من جديد'); }
 })();
+async function orders() {
+  const all = await api(`/rest/v1/orders?seller_id=eq.${seller.id}&order=id.desc`);
+  $('pane3').replaceChildren(...all.map(o => {
+    const a = el('article', '');
+    a.append(el('b', o.part_name), el('div', `${o.customer_name} | ${o.customer_phone}`), el('div', `${o.delivery} | الإجمالي ${o.price + o.delivery_price} ريال`));
+    if (o.status !== 'new') a.append(el('div', o.status === 'sold' ? 'انباع' : 'ملغي'));
+    else for (const [label, sold] of [['تم البيع', true], ['إلغاء الطلب', false]]) {
+      const b = el('button', label);
+      twoTap(b, async () => { await api('/rest/v1/rpc/close_order', 'POST', { p_id: o.id, p_sold: sold }); await orders(); await load(); });
+      a.append(b);
+    }
+    return a;
+  }));
+  if (!all.length) $('pane3').textContent = 'ما فيه طلبات';
+}
+const WAYS = ['استلام من المحل', 'داخل المدينة', 'مدينة ثانية'];
+function settings() {
+  const f = $('pane4');
+  const box = (tag, name, value, ph) => { const e = document.createElement(tag); e.name = name; if (ph) e.placeholder = ph; f.append(e); if (tag === 'input') e.value = value || ''; return e; };
+  f.replaceChildren();
+  const wa = box('input', 'wa', seller.whatsapp, 'واتساب 9665xxxxxxxx'), dist = box('input', 'district', seller.district, 'الحي');
+  wa.pattern = '9665[0-9]{8}';
+  const theme = box('select', 'theme');
+  theme.add(new Option('القالب الافتراضي', 'default')); theme.add(new Option('القالب الغامق (مجاني)', 'dark'));
+  theme.value = seller.theme || 'default';
+  const ways = WAYS.map((label, i) => {
+    const d = seller.delivery?.find(x => x.label === label);
+    f.append(el('label', `${label} (اترك السعر فاضي إذا ما تقدمه)`));
+    return [label, box('input', 'p' + i, d && String(d.price), 'السعر'), box('input', 't' + i, d?.time, 'المدة')];
+  });
+  ways.forEach(w => { w[1].type = 'number'; w[1].min = 0; });
+  f.append(el('button', 'حفظ'));
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const delivery = ways.filter(w => w[1].value !== '').map(([label, p, t]) => ({ label, price: +p.value, time: t.value }));
+    const v = { whatsapp: wa.value, district: dist.value, theme: theme.value, delivery };
+    try {
+      await api('/rest/v1/rpc/save_store', 'POST', { p_whatsapp: v.whatsapp, p_district: v.district, p_theme: v.theme, p_delivery: delivery });
+      Object.assign(seller, v); say('انحفظت الإعدادات');
+    } catch (e) { fail(e); }
+  };
+}
+$('t3').onclick = () => { tab(3); orders().catch(fail); };
+$('t4').onclick = () => { tab(4); settings(); };
+$('forgot').onclick = async () => {
+  if (!$('email').reportValidity() || !$('email').value) return say('اكتب إيميلك أول');
+  try {
+    await api('/auth/v1/recover?redirect_to=' + encodeURIComponent(location.origin + location.pathname), 'POST', { email: $('email').value.trim() });
+    say('إذا الإيميل مسجل بيوصلك رابط');
+  } catch (e) { fail(e); }
+};
+const hash = new URLSearchParams(location.hash.slice(1));
+if (hash.get('type') === 'recovery') {
+  $('login').hidden = true;
+  const f = document.createElement('form'), n = document.createElement('input');
+  n.type = 'password'; n.minLength = 8; n.required = true; n.placeholder = 'كلمة المرور الجديدة';
+  f.append(n, el('button', 'حفظ'));
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    try {
+      token = hash.get('access_token');
+      await api('/auth/v1/user', 'PUT', { password: n.value });
+      try { localStorage.removeItem('rt'); } catch {}
+      location.href = location.pathname;
+    } catch (e) { fail(e); }
+  };
+  $('msg').after(f);
+}
 $('t1').onclick = () => tab(1);
 $('t2').onclick = () => { tab(2); stats().catch(fail); };
 
@@ -272,8 +343,13 @@ $('add').onsubmit = async ev => {
   const btn = $('save');
   btn.disabled = true;
   try {
-    const file = $('img').files[0];
-    if (file) { say('نرفع الصورة…'); v.image_url = await upload(file); }
+    const files = [...$('img').files].slice(0, 4);
+    if (files.length) {
+      say('نرفع الصور…');
+      const urls = [];
+      for (const file of files) urls.push(await upload(file));
+      [v.image_url, ...v.images] = urls;
+    }
     const row = { ...v, car: `${v.maker} ${v.model}`, year_from: +v.year_from, year_to: +v.year_to, price: +v.price, quantity: +v.quantity };
     if (editId === null) await api('/rest/v1/parts', 'POST', { ...row, sold: 0, seller: seller.name, seller_id: seller.id });
     else await api(`/rest/v1/parts?id=eq.${editId}`, 'PATCH', row);
