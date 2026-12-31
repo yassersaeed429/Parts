@@ -28,8 +28,9 @@ label{display:block;margin-bottom:6px}
 <header><h1>لوحة الإدارة</h1></header>
 <main>
 <p id="msg"></p>
-<form id="login"><input id="email" type="email" placeholder="الإيميل" required><input id="pass" type="password" placeholder="كلمة المرور" required><button>دخول</button></form>
+<form id="login"><input id="email" type="email" name="email" autocomplete="username" placeholder="الإيميل" required><input id="pass" type="password" name="password" autocomplete="current-password" placeholder="كلمة المرور" required><button>دخول</button></form>
 <div id="list"></div>
+<button type="button" id="out" hidden>تسجيل خروج</button>
 </main>
 <script>
 const BASE = 'https://qdenvephmrjqwjuhhgee.supabase.co';
@@ -99,15 +100,25 @@ async function load() {
     el('h2', 'كل الطلبات'), ...orders.map(o => el('article', `${o.part_name} | ${o.customer_name} | ${o.status}`)));
   say('تأكد من السجل في وزارة التجارة قبل الاعتماد');
 }
+async function enter(sess) {
+  token = sess.access_token;
+  try { localStorage.setItem('admin_rt', sess.refresh_token); } catch {}
+  if (!await api('/rest/v1/rpc/is_admin', 'POST', {})) { token = ''; return say('هذا الحساب ما هو مدير'); }
+  $('login').hidden = true; $('out').hidden = false;
+  await load();
+}
 $('login').onsubmit = async ev => {
   ev.preventDefault();
-  try {
-    token = (await api('/auth/v1/token?grant_type=password', 'POST', { email: $('email').value.trim(), password: $('pass').value })).access_token;
-    if (!await api('/rest/v1/rpc/is_admin', 'POST', {})) return say('هذا الحساب ما هو مدير');
-    $('login').hidden = true;
-    await load();
-  } catch (e) { fail(e); }
+  try { await enter(await api('/auth/v1/token?grant_type=password', 'POST', { email: $('email').value.trim(), password: $('pass').value })); }
+  catch (e) { fail(e); }
 };
+$('out').onclick = () => { try { localStorage.removeItem('admin_rt'); } catch {} location.reload(); };
+(async () => {
+  let rt; try { rt = localStorage.getItem('admin_rt'); } catch {}
+  if (!rt) return;
+  try { await enter(await api('/auth/v1/token?grant_type=refresh_token', 'POST', { refresh_token: rt })); }
+  catch { say('سجل دخولك من جديد'); }
+})();
 </script>
 </body>
 </html>
